@@ -1,0 +1,4 @@
+config,values_count,keys,export_r1_ms,export_r2_ms,export_r3_ms,export_avg_ms,import_r1_ms,import_r2_ms,import_r3_ms,import_avg_ms,verify_avg_ms,file_bytes,file_kb,diffs,errors
+20 values,20,6,1.414,1.420,1.225,1.353,0.371,0.359,0.338,0.356,0.286,2149,2.10,0,0
+100 values,100,6,9.428,9.947,12.427,10.601,1.284,1.034,1.451,1.256,0.624,8564,8.36,0,0
+300 values,300,6,15.280,13.989,13.073,14.114,3.887,3.210,3.428,3.508,1.909,24895,24.31,0,0

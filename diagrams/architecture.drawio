@@ -1,0 +1,100 @@
+<mxfile host="app.diagrams.net" modified="2026-12-01T10:00:00.000Z" agent="5.0" version="24.0.0" type="device">
+  <diagram id="reg-backup-arch" name="Архитектура утилиты">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="n1" value="CLI аргументы запуска&#xa;--mode, --student-id, --run-id,&#xa;--seed, --count, --file" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="380" y="30" width="260" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="n2" value="Валидация параметров и&#xa;защита учебной области&#xa;HKCU\Software\OSiSP\Lab06\Student_016\Run_*" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="345" y="140" width="330" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="n3" value="Выход с ошибкой&#xa;(код 1)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="760" y="165" width="160" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="n4" value="Диспетчер режимов (main)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="400" y="280" width="220" height="45" as="geometry" />
+        </mxCell>
+        <mxCell id="m1" value="generate&#xa;Генерация дерева&#xa;(SEED=2552)&#xa;RegCreateKeyExA&#xa;RegSetValueExA" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="40" y="380" width="170" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="m2" value="export&#xa;Рекурсивный обход&#xa;и запись в JSON&#xa;RegEnumKeyExA&#xa;RegEnumValueA" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="240" y="380" width="170" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="m3" value="import&#xa;Разбор JSON и&#xa;восстановление&#xa;RegCreateKeyExA&#xa;RegSetValueExA" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="440" y="380" width="170" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="m4" value="verify&#xa;Сравнение Source&#xa;и Restored&#xa;(структура, типы,&#xa;содержимое)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="640" y="380" width="170" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="m5" value="clean&#xa;Очистка учебной&#xa;ветки Run_*&#xa;RegDeleteTreeA" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="840" y="380" width="170" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="r1" value="Реестр Windows (HKCU)&#xa;REG_SZ, REG_DWORD,&#xa;REG_QWORD, REG_BINARY" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="80" y="550" width="220" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="r2" value="JSON-файл&#xa;(data/backup.json)" style="shape=document;whiteSpace=wrap;html=1;boundedLbl=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="380" y="555" width="180" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="r3" value="Журнал (app.log) и&#xa;метрики времени&#xa;(QueryPerformanceCounter)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="670" y="555" width="240" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" edge="1" parent="1" source="n1" target="n2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" value="Ошибка" edge="1" parent="1" source="n2" target="n3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" value="OK" edge="1" parent="1" source="n2" target="n4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" edge="1" parent="1" source="n4" target="m1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" edge="1" parent="1" source="n4" target="m2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" edge="1" parent="1" source="n4" target="m3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" edge="1" parent="1" source="n4" target="m4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" edge="1" parent="1" source="n4" target="m5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e9" edge="1" parent="1" source="m1" target="r1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e10" edge="1" parent="1" source="m2" target="r1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e11" edge="1" parent="1" source="m2" target="r2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e12" edge="1" parent="1" source="m3" target="r2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e13" edge="1" parent="1" source="m3" target="r1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e14" edge="1" parent="1" source="m4" target="r1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e15" edge="1" parent="1" source="m5" target="r1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e16" edge="1" parent="1" source="m4" target="r3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e17" edge="1" parent="1" source="m2" target="r3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e18" edge="1" parent="1" source="m3" target="r3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
