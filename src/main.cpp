@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <algorithm>
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
@@ -7,6 +8,7 @@
 #include <iostream>
 #include <random>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -133,6 +135,16 @@ void reportApiError(Logger& logger, const std::string& funcName, LSTATUS code, c
               << " | Operation: " << operation
               << " | Description: " << desc << "\n";
     logger.log("API_ERROR", "func=" + funcName + " op=\"" + operation + "\"", "FAIL", static_cast<DWORD>(code));
+}
+
+bool isSafeIdToken(const std::string& s) {
+    if (s.empty()) return false;
+    for (unsigned char c : s) {
+        bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
+                  (c >= 'A' && c <= 'Z') || c == '_' || c == '-';
+        if (!ok) return false;
+    }
+    return true;
 }
 
 bool isSafeRelativeSubkey(const std::string& s) {
@@ -403,29 +415,35 @@ private:
 
 bool setRegValue(HKEY hKey, const RegValue& v, Logger& logger, Stats& stats) {
     LSTATUS st = ERROR_SUCCESS;
-    if (v.type == REG_SZ) {
-        st = RegSetValueExA(hKey, v.name.c_str(), 0, REG_SZ,
-                            reinterpret_cast<const BYTE*>(v.data.c_str()),
-                            static_cast<DWORD>(v.data.size() + 1));
-    } else if (v.type == REG_DWORD) {
-        DWORD val = static_cast<DWORD>(std::stoul(v.data));
-        st = RegSetValueExA(hKey, v.name.c_str(), 0, REG_DWORD,
-                            reinterpret_cast<const BYTE*>(&val), sizeof(val));
-    } else if (v.type == REG_QWORD) {
-        uint64_t val = std::stoull(v.data);
-        st = RegSetValueExA(hKey, v.name.c_str(), 0, REG_QWORD,
-                            reinterpret_cast<const BYTE*>(&val), sizeof(val));
-    } else if (v.type == REG_BINARY) {
-        std::vector<BYTE> bin;
-        if (!hexToBytes(v.data, bin)) {
-            logger.log("REG_SET", "value=" + v.name + " reason=invalid_hex", "FAIL");
+    try {
+        if (v.type == REG_SZ) {
+            st = RegSetValueExA(hKey, v.name.c_str(), 0, REG_SZ,
+                                reinterpret_cast<const BYTE*>(v.data.c_str()),
+                                static_cast<DWORD>(v.data.size() + 1));
+        } else if (v.type == REG_DWORD) {
+            DWORD val = static_cast<DWORD>(std::stoul(v.data));
+            st = RegSetValueExA(hKey, v.name.c_str(), 0, REG_DWORD,
+                                reinterpret_cast<const BYTE*>(&val), sizeof(val));
+        } else if (v.type == REG_QWORD) {
+            uint64_t val = std::stoull(v.data);
+            st = RegSetValueExA(hKey, v.name.c_str(), 0, REG_QWORD,
+                                reinterpret_cast<const BYTE*>(&val), sizeof(val));
+        } else if (v.type == REG_BINARY) {
+            std::vector<BYTE> bin;
+            if (!hexToBytes(v.data, bin)) {
+                logger.log("REG_SET", "value=" + v.name + " reason=invalid_hex", "FAIL");
+                ++stats.errors;
+                return false;
+            }
+            st = RegSetValueExA(hKey, v.name.c_str(), 0, REG_BINARY,
+                                bin.empty() ? nullptr : bin.data(),
+                                static_cast<DWORD>(bin.size()));
+        } else {
             ++stats.errors;
             return false;
         }
-        st = RegSetValueExA(hKey, v.name.c_str(), 0, REG_BINARY,
-                            bin.empty() ? nullptr : bin.data(),
-                            static_cast<DWORD>(bin.size()));
-    } else {
+    } catch (const std::exception&) {
+        logger.log("REG_SET", "value=" + v.name + " reason=invalid_number", "FAIL");
         ++stats.errors;
         return false;
     }
@@ -554,6 +572,52 @@ bool deleteSubkeyIfExists(const std::string& fullPath, Logger& logger) {
     }
     reportApiError(logger, "RegDeleteTreeA", st, "delete " + fullPath);
     return false;
+}
+
+void sortTree(RegNode& node) {
+    std::sort(node.values.begin(), node.values.end(),
+              [](const RegValue& a, const RegValue& b) { return a.name < b.name; });
+    std::sort(node.subkeys.begin(), node.subkeys.end(),
+              [](const RegNode& a, const RegNode& b) { return a.name < b.name; });
+    for (auto& child : node.subkeys) {
+        sortTree(child);
+    }
+}
+
+void compareNodes(const RegNode& a, const RegNode& b, const std::string& relPath, int& diffs) {
+    if (a.values.size() != b.values.size()) {
+        std::cerr << "[DIFF] " << relPath << ": value count mismatch ("
+                  << a.values.size() << " vs " << b.values.size() << ")\n";
+        ++diffs;
+    } else {
+        for (size_t i = 0; i < a.values.size(); ++i) {
+            const auto& va = a.values[i];
+            const auto& vb = b.values[i];
+            if (va.name != vb.name || va.type != vb.type || va.data != vb.data) {
+                std::cerr << "[DIFF] " << relPath << "\\" << va.name
+                          << " mismatch (type/data/name)\n";
+                ++diffs;
+            }
+        }
+    }
+
+    if (a.subkeys.size() != b.subkeys.size()) {
+        std::cerr << "[DIFF] " << relPath << ": subkey count mismatch ("
+                  << a.subkeys.size() << " vs " << b.subkeys.size() << ")\n";
+        ++diffs;
+        return;
+    }
+
+    for (size_t i = 0; i < a.subkeys.size(); ++i) {
+        if (a.subkeys[i].name != b.subkeys[i].name) {
+            std::cerr << "[DIFF] " << relPath << ": subkey name mismatch ("
+                      << a.subkeys[i].name << " vs " << b.subkeys[i].name << ")\n";
+            ++diffs;
+            continue;
+        }
+        std::string childPath = relPath.empty() ? a.subkeys[i].name : (relPath + "\\" + a.subkeys[i].name);
+        compareNodes(a.subkeys[i], b.subkeys[i], childPath, diffs);
+    }
 }
 
 int runGenerate(const Config& cfg, Logger& logger) {
@@ -698,6 +762,50 @@ int runImport(const Config& cfg, Logger& logger) {
     return 0;
 }
 
+int runVerify(const Config& cfg, Logger& logger) {
+    std::string srcPath = buildBaseRunPath(cfg) + "\\" + cfg.srcSubkey;
+    std::string dstPath = buildBaseRunPath(cfg) + "\\" + cfg.dstSubkey;
+
+    Timer timer;
+    Stats srcStats, dstStats;
+    RegNode srcTree, dstTree;
+
+    if (!exportTreeRec(HKEY_CURRENT_USER, srcPath, cfg.srcSubkey, 0, cfg.maxDepth, srcTree, logger, srcStats)) {
+        return 1;
+    }
+    if (!exportTreeRec(HKEY_CURRENT_USER, dstPath, cfg.dstSubkey, 0, cfg.maxDepth, dstTree, logger, dstStats)) {
+        return 1;
+    }
+
+    sortTree(srcTree);
+    sortTree(dstTree);
+
+    int diffs = 0;
+    compareNodes(srcTree, dstTree, "ROOT", diffs);
+    double ms = timer.elapsedMs();
+
+    logger.log("REG_VERIFY", "src=" + cfg.srcSubkey + " dst=" + cfg.dstSubkey +
+               " diffs=" + std::to_string(diffs), diffs == 0 ? "OK" : "MISMATCH");
+    std::cout << std::fixed << std::setprecision(3)
+              << "METRIC mode=verify keys=" << srcStats.keys
+              << " values=" << srcStats.values
+              << " diffs=" << diffs
+              << " time_ms=" << ms
+              << " errors=" << (srcStats.errors + dstStats.errors) << "\n";
+    return diffs == 0 ? 0 : 1;
+}
+
+int runClean(const Config& cfg, Logger& logger) {
+    std::string basePath = buildBaseRunPath(cfg);
+    Timer timer;
+    if (!deleteSubkeyIfExists(basePath, logger)) return 1;
+    double ms = timer.elapsedMs();
+    logger.log("REG_CLEAN", "path=" + basePath, "OK");
+    std::cout << std::fixed << std::setprecision(3)
+              << "METRIC mode=clean time_ms=" << ms << " errors=0\n";
+    return 0;
+}
+
 void printUsage() {
     std::cout << "Usage:\n"
               << "  reg_backup.exe --mode <generate|export|import|verify|clean> [options]\n"
@@ -714,36 +822,45 @@ void printUsage() {
 }
 
 bool parseArgs(int argc, char* argv[], Config& cfg) {
-    for (int i = 1; i < argc; ++i) {
-        std::string arg = argv[i];
-        auto needVal = [&](const std::string& name) -> std::string {
-            if (i + 1 >= argc) {
-                std::cerr << "Missing value for " << name << "\n";
-                return "";
-            }
-            return argv[++i];
-        };
+    try {
+        for (int i = 1; i < argc; ++i) {
+            std::string arg = argv[i];
+            auto needVal = [&](const std::string& name) -> std::string {
+                if (i + 1 >= argc) {
+                    throw std::invalid_argument("Missing value for " + name);
+                }
+                return argv[++i];
+            };
 
-        if (arg == "--mode") cfg.mode = needVal(arg);
-        else if (arg == "--student-id") cfg.studentId = needVal(arg);
-        else if (arg == "--run-id") cfg.runId = needVal(arg);
-        else if (arg == "--seed") cfg.seed = static_cast<uint32_t>(std::stoul(needVal(arg)));
-        else if (arg == "--count") cfg.count = std::stoi(needVal(arg));
-        else if (arg == "--max-depth") cfg.maxDepth = std::stoi(needVal(arg));
-        else if (arg == "--src") cfg.srcSubkey = needVal(arg);
-        else if (arg == "--dst") cfg.dstSubkey = needVal(arg);
-        else if (arg == "--file") cfg.filePath = needVal(arg);
-        else if (arg == "--log") cfg.logPath = needVal(arg);
-        else if (arg == "--help" || arg == "-h") {
-            printUsage();
-            return false;
-        } else {
-            std::cerr << "Unknown argument: " << arg << "\n";
-            return false;
+            if (arg == "--mode") cfg.mode = needVal(arg);
+            else if (arg == "--student-id") cfg.studentId = needVal(arg);
+            else if (arg == "--run-id") cfg.runId = needVal(arg);
+            else if (arg == "--seed") cfg.seed = static_cast<uint32_t>(std::stoul(needVal(arg)));
+            else if (arg == "--count") cfg.count = std::stoi(needVal(arg));
+            else if (arg == "--max-depth") cfg.maxDepth = std::stoi(needVal(arg));
+            else if (arg == "--src") cfg.srcSubkey = needVal(arg);
+            else if (arg == "--dst") cfg.dstSubkey = needVal(arg);
+            else if (arg == "--file") cfg.filePath = needVal(arg);
+            else if (arg == "--log") cfg.logPath = needVal(arg);
+            else if (arg == "--help" || arg == "-h") {
+                printUsage();
+                return false;
+            } else {
+                std::cerr << "Unknown argument: " << arg << "\n";
+                return false;
+            }
         }
+    } catch (const std::exception& e) {
+        std::cerr << "[ERROR] Invalid arguments: " << e.what() << "\n";
+        return false;
     }
+
     if (cfg.mode.empty()) {
         printUsage();
+        return false;
+    }
+    if (cfg.count < 0 || cfg.maxDepth < 0) {
+        std::cerr << "[ERROR] --count and --max-depth must be non-negative.\n";
         return false;
     }
     return true;
@@ -752,8 +869,9 @@ bool parseArgs(int argc, char* argv[], Config& cfg) {
 int main(int argc, char* argv[]) {
     Config cfg;
     if (!parseArgs(argc, argv, cfg)) return 1;
-    if (!isSafeRelativeSubkey(cfg.srcSubkey) || !isSafeRelativeSubkey(cfg.dstSubkey)) {
-        std::cerr << "[ERROR] Unsafe subkey path. Operations are restricted to the study branch.\n";
+    if (!isSafeIdToken(cfg.studentId) || !isSafeIdToken(cfg.runId) ||
+        !isSafeRelativeSubkey(cfg.srcSubkey) || !isSafeRelativeSubkey(cfg.dstSubkey)) {
+        std::cerr << "[ERROR] Unsafe registry path. Operations are restricted to the study branch.\n";
         return 1;
     }
 
@@ -761,12 +879,15 @@ int main(int argc, char* argv[]) {
     std::string basePath = buildBaseRunPath(cfg);
     logger.log("APP_START", "mode=" + cfg.mode + " base=HKCU\\" + basePath, "OK");
 
-    int rc = 0;
+    int rc = 1;
     if (cfg.mode == "generate") rc = runGenerate(cfg, logger);
     else if (cfg.mode == "export") rc = runExport(cfg, logger);
     else if (cfg.mode == "import") rc = runImport(cfg, logger);
+    else if (cfg.mode == "verify") rc = runVerify(cfg, logger);
+    else if (cfg.mode == "clean") rc = runClean(cfg, logger);
     else {
-        std::cout << "Mode '" << cfg.mode << "' will be added in Stage 3.\n";
+        std::cerr << "[ERROR] Unknown mode: " << cfg.mode << "\n";
+        logger.log("APP_ERROR", "unknown_mode=" + cfg.mode, "FAIL");
     }
 
     logger.log("APP_EXIT", "mode=" + cfg.mode, rc == 0 ? "OK" : "FAIL");
