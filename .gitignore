@@ -1,0 +1,12 @@
+*.exe
+*.o
+*.obj
+*.pdb
+
+*.log
+*.tmp
+
+data/tmp_*.json
+
+__pycache__/
+*.pyc
